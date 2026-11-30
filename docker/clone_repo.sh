@@ -40,7 +40,7 @@ else
 fi
 
 echo "Final RELEASE_TAG: '$RELEASE_TAG'"
-
+RDKV_TEST_BRANCH="${RDKV_TEST_BRANCH:-feature/TDK-12835_New_Repo}"
 BACKEND_URL="${2:-http://localhost:8443/tdkservice}"
 echo "BACKEND_URL: '$BACKEND_URL'"
 
@@ -83,11 +83,11 @@ esac
 clone_test_repo() {
     local repoUrl="$1"
     local repoDir="$2"
-
-    echo "Cloning $repoDir repository..."
+    local branch="$3"
+    echo "Cloning $repoDir repository at branch $branch..."
     if [ -d "$repoDir" ]; then rm -rf "$repoDir"; fi
-    git clone -b "$RELEASE_TAG" "$repoUrl" "$repoDir" || {
-        echo "Warning: Branch $RELEASE_TAG not found in $repoDir repo, trying main..."
+    git clone -b "$branch" "$repoUrl" "$repoDir" || {
+        echo "Warning: Branch $branch not found in $repoDir repo, trying main..."
         git clone -b "main" "$repoUrl" "$repoDir"
     } || {
         echo "ERROR: Unable to clone $repoUrl"
@@ -99,16 +99,16 @@ clone_test_repo() {
 echo "Cloning backend repository..."
 if [ -d "$backendDir" ]; then rm -rf "$backendDir"; fi
 git clone -b "$RELEASE_TAG" "$backendRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in backend repo, trying develop..."
+    echo "Warning: Branch $RELEASE_TAG not found in backend repo, trying main..."
     git clone -b "main" "$backendRepo"
 }
 
 # Clone only the test repositories required by the selected flavor
 for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
     if [ "$repoDir" == "$rdkvDir" ]; then
-        clone_test_repo "$rdkvRepo" "$rdkvDir"
+        clone_test_repo "$rdkvRepo" "$rdkvDir" "$RDKV_TEST_BRANCH"
     else
-        clone_test_repo "$rdkbRepo" "$rdkbDir"
+        clone_test_repo "$rdkbRepo" "$rdkbDir" "$RELEASE_TAG"
     fi
 done
 
