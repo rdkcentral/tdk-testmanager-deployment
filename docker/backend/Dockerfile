@@ -104,6 +104,11 @@ ENV PATH=$CATALINA_HOME/bin:$PATH
 # Make Tomcat scripts executable
 RUN chmod +x $CATALINA_HOME/bin/*.sh
 
+# Install Node.js 24 (required to build and serve the Firebolt Certification app)
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
+ && apt-get install -y nodejs \
+ && rm -rf /var/lib/apt/lists/*
+
 # Copy clone script and make it executable
 COPY clone_repo.sh /opt/clone_repo.sh
 RUN chmod +x /opt/clone_repo.sh
@@ -120,6 +125,25 @@ WORKDIR /opt
 RUN /opt/clone_repo.sh "${RELEASE_TAG}" "${BACKEND_URL}"
 # Run the clone script to build the application with branch parameter
 
+# Build the Firebolt Certification app shipped in the tdk-core fileStore (copied by clone_repo.sh).
+# It is served by supervisord ("npm run preview" also starts the report server on 8090).
+# FIREBOLT_DIR is the app folder name inside fileStore; it must contain package.json.
+# Non-fatal: if the folder is missing or the build fails, the image is still built without Firebolt.
+ARG FIREBOLT_DIR=firebolt_webapp
+# The default report publish URL is derived from BACKEND_URL (http://{IP}:8443/tdkservice/ -> http://{IP}:8443/firebolt-reports/)
+RUN FIREBOLT_SRC=/opt/tdk-testmanager-backend/src/main/webapp/fileStore/${FIREBOLT_DIR}; \
+    REPORT_URL="${BACKEND_URL%tdkservice*}firebolt-reports/"; \
+    if [ -d "$FIREBOLT_SRC" ]; then \
+        cp -r "$FIREBOLT_SRC" /opt/firebolt-app \
+        && cd /opt/firebolt-app \
+        && { [ -z "$BACKEND_URL" ] || sed -i "s|^export const DEFAULT_REPORT_PUBLISH_URL = .*|export const DEFAULT_REPORT_PUBLISH_URL = '${REPORT_URL}';|" src/config/runtime.ts; } \
+        && npm install \
+        && npm run build \
+        || { echo "WARNING: Firebolt build failed, continuing without Firebolt"; rm -rf /opt/firebolt-app; }; \
+    else \
+        echo "WARNING: $FIREBOLT_SRC not found, skipping Firebolt"; \
+    fi
+
 
 # Run the ChromeDriver installation script
 RUN /opt/install_chromedriver.sh || true
@@ -132,8 +156,8 @@ RUN echo '#!/bin/bash' > /opt/tomcat/bin/setenv.sh && \
 # Copy Supervisor config
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 
-# Expose Tomcat port
-EXPOSE 8080
+# Expose Tomcat port, Firebolt app port and Firebolt report server port
+EXPOSE 8080 5173 8090
 
 # Start supervisor
 CMD ["/usr/bin/supervisord", "-n"]
