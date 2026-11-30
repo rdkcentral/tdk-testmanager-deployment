@@ -30,18 +30,73 @@ REQUIRED_COMPOSE_MINOR="40"
 # Log file setup
 LOG_FILE="${SCRIPT_DIR}/install_docker_and_launch_$(date '+%Y%m%d_%H%M%S').log"
 
-# Release tag argument (optional)
-RELEASE_TAG="$1"
+# Arguments: [RELEASE_TAG] <RDK_FLAVOR>; a single argument is treated as the RDK flavor
+ENV_FILE="${SCRIPT_DIR}/.env"
+SUPPORTED_FLAVORS="RDKV RDKB UNIFIED"
+if [[ $# -eq 1 ]]; then
+    RELEASE_TAG=""
+    RDK_FLAVOR_INPUT="$1"
+else
+    RELEASE_TAG="$1"
+    RDK_FLAVOR_INPUT="$2"
+fi
+RDK_FLAVOR="${RDK_FLAVOR_INPUT^^}"
+RELEASE_TAG_SOURCE="command line"
 
 display_status() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1"
 }
+
+print_usage() {
+    echo "Usage: $0 [RELEASE_TAG] <RDKV|RDKB|UNIFIED>"
+    echo "  RELEASE_TAG : Optional TDK release tag to deploy (e.g. TDK_M149); defaults to RELEASE_TAG in .env"
+    echo "  RDK flavor  : Mandatory"
+    echo "                RDKV    - RDK-V (Video) only deployment"
+    echo "                RDKB    - RDK-B (Broadband) only deployment"
+    echo "                UNIFIED - Combined RDK-V and RDK-B deployment"
+    echo "Examples: $0 TDK_M149 RDKV"
+    echo "          $0 RDKV"
+}
+
+# Validate arguments before any installation or deployment step
+if [[ $# -gt 2 ]]; then
+    echo "ERROR: Too many arguments. Deployment not started."
+    print_usage
+    exit 1
+fi
+
+if [[ -z "$RDK_FLAVOR" ]]; then
+    echo "ERROR: RDK flavor is mandatory. Deployment not started."
+    print_usage
+    exit 1
+fi
+
+case "$RDK_FLAVOR" in
+    RDKV|RDKB|UNIFIED) ;;
+    *)
+        echo "ERROR: Invalid RDK flavor '$RDK_FLAVOR_INPUT'. Supported values: $SUPPORTED_FLAVORS. Deployment not started."
+        print_usage
+        exit 1
+        ;;
+esac
+
+if [[ -z "$RELEASE_TAG" ]]; then
+    RELEASE_TAG="$(grep '^RELEASE_TAG=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2- | tr -d '[:space:]"')"
+    RELEASE_TAG_SOURCE=".env"
+    if [[ -z "$RELEASE_TAG" ]]; then
+        echo "ERROR: Release tag not provided and RELEASE_TAG is not set in $ENV_FILE. Deployment not started."
+        print_usage
+        exit 1
+    fi
+fi
 
 
 # Redirect all output to both console and log file
 exec > >(tee -a "$LOG_FILE") 2>&1
 
 display_status "Log file: $LOG_FILE"
+display_status "Release tag: $RELEASE_TAG (from $RELEASE_TAG_SOURCE)"
+display_status "RDK flavor : $RDK_FLAVOR"
 
 
 extract_docker_version() {
@@ -87,12 +142,8 @@ execute_app_launch() {
         display_status "ERROR: launch-application.sh not found at $launch_script"
         return 1
     fi
-    if [[ -n "$RELEASE_TAG" ]]; then
-        display_status "Passing release tag to launch script: $RELEASE_TAG"
-        bash "$launch_script" "$RELEASE_TAG"
-    else
-        bash "$launch_script"
-    fi
+    display_status "Passing release tag '$RELEASE_TAG' and RDK flavor '$RDK_FLAVOR' to launch script"
+    bash "$launch_script" "$RELEASE_TAG" "$RDK_FLAVOR"
     return $?
 }
 

@@ -44,16 +44,56 @@ echo "Final RELEASE_TAG: '$RELEASE_TAG'"
 BACKEND_URL="${2:-http://localhost:8443/tdkservice}"
 echo "BACKEND_URL: '$BACKEND_URL'"
 
+# RDK flavor: command line argument first, then RDK_FLAVOR from .env (manual execution)
+RDK_FLAVOR="${3:-$RDK_FLAVOR}"
+RDK_FLAVOR="${RDK_FLAVOR^^}"
+case "$RDK_FLAVOR" in
+    RDKV|RDKB|UNIFIED)
+        echo "RDK_FLAVOR: '$RDK_FLAVOR'"
+        ;;
+    *)
+        echo "ERROR: RDK flavor is mandatory and must be one of RDKV, RDKB or UNIFIED (got: '$RDK_FLAVOR')"
+        exit 1
+        ;;
+esac
+
 
 backendRepo="https://github.com/rdkcentral/tdk-testmanager-backend.git"
-coreRepo="https://github.com/rdkcentral/tdk-core.git"
-broadbandRepo="https://github.com/rdkcentral/tdk-broadband.git"
+rdkvRepo="https://github.com/rdkcentral/tdk-video-tests.git"
+rdkbRepo="https://github.com/rdkcentral/tdk-broadband-tests.git"
 deploymentRepo="https://github.com/rdkcentral/tdk-testmanager-deployment.git"
 
 backendDir="tdk-testmanager-backend"
-coreDir="tdk-core"
-broadbandDir="tdk-broadband"
+rdkvDir="tdk-video-tests"
+rdkbDir="tdk-broadband-tests"
 deploymentDir="tdk-testmanager-deployment"
+
+# Location of the TDK fileStore inside the RDK-V / RDK-B test repositories
+REPO_FILESTORE_PATH="framework/fileStore"
+FILESTORE_DEST="$backendDir/src/main/webapp/fileStore"
+
+# Test repositories required by the selected flavor; for UNIFIED, RDK-V is first so its common framework files take precedence
+case "$RDK_FLAVOR" in
+    RDKV)    FLAVOR_REPO_DIRS=("$rdkvDir") ;;
+    RDKB)    FLAVOR_REPO_DIRS=("$rdkbDir") ;;
+    UNIFIED) FLAVOR_REPO_DIRS=("$rdkvDir" "$rdkbDir") ;;
+esac
+
+# Clones a flavor test repository at RELEASE_TAG, falling back to main; aborts the build if both fail
+clone_test_repo() {
+    local repoUrl="$1"
+    local repoDir="$2"
+
+    echo "Cloning $repoDir repository..."
+    if [ -d "$repoDir" ]; then rm -rf "$repoDir"; fi
+    git clone -b "$RELEASE_TAG" "$repoUrl" "$repoDir" || {
+        echo "Warning: Branch $RELEASE_TAG not found in $repoDir repo, trying main..."
+        git clone -b "main" "$repoUrl" "$repoDir"
+    } || {
+        echo "ERROR: Unable to clone $repoUrl"
+        exit 1
+    }
+}
 
 # Clone backend repo
 echo "Cloning backend repository..."
@@ -63,21 +103,14 @@ git clone -b "$RELEASE_TAG" "$backendRepo" || {
     git clone -b "main" "$backendRepo"
 }
 
-# Clone core repo
-echo "Cloning core repository..."
-if [ -d "$coreDir" ]; then rm -rf "$coreDir"; fi
-git clone -b "$RELEASE_TAG" "$coreRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in core repo, trying rdk-next..."
-    git clone -b "main" "$coreRepo"
-}
-
-# Clone broadband repo
-echo "Cloning broadband repository..."
-if [ -d "$broadbandDir" ]; then rm -rf "$broadbandDir"; fi
-git clone -b "$RELEASE_TAG" "$broadbandRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in broadband repo, trying main..."
-    git clone -b "main" "$broadbandRepo"
-}
+# Clone only the test repositories required by the selected flavor
+for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
+    if [ "$repoDir" == "$rdkvDir" ]; then
+        clone_test_repo "$rdkvRepo" "$rdkvDir"
+    else
+        clone_test_repo "$rdkbRepo" "$rdkbDir"
+    fi
+done
 
 # Clone deployment repo for datamigration folder
 echo "Cloning deployment repository..."
@@ -88,46 +121,35 @@ git clone -b "$RELEASE_TAG" "$deploymentRepo" || {
 }
 
 
-#Modify tm.config file before copying
+# Copy the fileStore of each flavor repository into the backend
+mkdir -p "$FILESTORE_DEST"
+firstRepo=true
+for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
+    repoFileStore="$repoDir/$REPO_FILESTORE_PATH"
+    if [ ! -d "$repoFileStore" ]; then
+        echo "ERROR: fileStore not found at $repoFileStore"
+        exit 1
+    fi
+    echo "Copying fileStore from $repoDir..."
+    if $firstRepo; then
+        cp -r "$repoFileStore/." "$FILESTORE_DEST/"
+        firstRepo=false
+    else
+        # Do not overwrite common framework files already provided by the first repository
+        cp -rn "$repoFileStore/." "$FILESTORE_DEST/"
+    fi
+    echo "FileStore from $repoDir copied successfully."
+done
+
+# Modify tm.config with backend URL
 echo "Modifying tm.config with backend URL"
-TM_CONFIG_FILE="$coreDir/framework/fileStore/tm.config"
+TM_CONFIG_FILE="$FILESTORE_DEST/tm.config"
 if [ -f "$TM_CONFIG_FILE" ]; then
     echo "BACKEND_URL is set to: $BACKEND_URL"
     sed -i 's|${BACKEND_URL}|'"${BACKEND_URL}"'|g' "$TM_CONFIG_FILE"
     echo "tm.config modified successfully."
 else
     echo "Warning: tm.config not found at $TM_CONFIG_FILE"
-fi
-
-
-# Copy fileStore from core to backend
-if [ -d "$coreDir/framework/fileStore" ]; then
-    cp -r "$coreDir/framework/fileStore" "$backendDir/src/main/webapp/"
-    echo "FileStore folder copied successfully."
-else
-    echo "Warning: FileStore folder not found in core repo."
-fi
-
-# Create testscriptsRDKB folder in fileStore
-echo "Creating testscriptsRDKB directory..."
-mkdir -p "$backendDir/src/main/webapp/fileStore/testscriptsRDKB"
-
-# Copy component folder from tdk-broadband to testscriptsRDKB
-echo "Copying component folder from broadband repo..."
-if [ -d "$broadbandDir/testscripts/RDKB/component" ]; then
-    cp -r "$broadbandDir/testscripts/RDKB/component" "$backendDir/src/main/webapp/fileStore/testscriptsRDKB/"
-    echo "Component folder copied successfully."
-else
-    echo "Warning: Component folder not found in broadband repo."
-fi
-
-# Copy integration folder from core to testscriptsRDKB
-echo "Copying integration folder from core repo..."
-if [ -d "$coreDir/framework/fileStore/testscriptsRDKBAdvanced/integration" ]; then
-    cp -r "$coreDir/framework/fileStore/testscriptsRDKBAdvanced/integration" "$backendDir/src/main/webapp/fileStore/testscriptsRDKB/"
-    echo "Integration folder copied successfully."
-else
-    echo "Warning: Integration folder not found in core repo."
 fi
 
 # Copy datamigration folder contents to backend resources/db folder

@@ -21,66 +21,66 @@ FROM ubuntu:24.04
 # Build argument for branch name
 ARG RELEASE_TAG=main
 ARG BACKEND_URL
+# Deployment flavor: RDKV, RDKB or UNIFIED (no default, must be provided); selects packages and test repositories
+ARG RDK_FLAVOR
 # Note: 'main' is the default branch name if not set from environment variable
 
 # Set environment variables
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Etc/UTC
 
-# Install system tools and Python 3.12
-RUN apt-get update && apt-get upgrade -y && apt-get install -y \
+# Install system tools and Python 3.12, plus the system packages specific to the RDK flavor
+RUN RDKV_APT_PACKAGES="cmake file=1:5.45-3build1 bc=1.07.1-3ubuntu4" \
+ && RDKB_APT_PACKAGES="inetutils-ping sshpass openssh-client" \
+ && case "${RDK_FLAVOR}" in \
+        RDKV)    FLAVOR_APT_PACKAGES="${RDKV_APT_PACKAGES}" ;; \
+        RDKB)    FLAVOR_APT_PACKAGES="${RDKB_APT_PACKAGES}" ;; \
+        UNIFIED) FLAVOR_APT_PACKAGES="${RDKV_APT_PACKAGES} ${RDKB_APT_PACKAGES}" ;; \
+        *) echo "ERROR: RDK_FLAVOR must be RDKV, RDKB or UNIFIED (got: '${RDK_FLAVOR}')" && exit 1 ;; \
+    esac \
+ && echo "Installing system packages for ${RDK_FLAVOR}: ${FLAVOR_APT_PACKAGES}" \
+ && apt-get update && apt-get upgrade -y && apt-get install -y \
     python3.12 \
     python3.12-venv \
     python3.12-dev \
     python3-pip \
     vim \
     net-tools \
-    inetutils-ping \
     unzip \
     zip \
     git \
-    openjdk-21-jdk \
+    openjdk-25-jdk \
     wget \
     curl \
-    sshpass \
-    cmake \
     build-essential \
-    pkg-config \
-    default-libmysqlclient-dev \
-    gcc \
+    libmysqlclient21 \
     supervisor \
-    file=1:5.45-3build1 \
-    bc=1.07.1-3ubuntu4 \
+    ${FLAVOR_APT_PACKAGES} \
  && rm -rf /var/lib/apt/lists/*
 
 # Set Python 3.12 as default
 RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 1
 
 # Set JAVA_HOME
-ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+ENV JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
 ENV PATH=$JAVA_HOME/bin:$PATH
 # Create and activate virtual environment
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Upgrade pip and install dependencies
-RUN pip install --no-cache-dir pip==25.1.1 \
- && pip install --no-cache-dir \
-    xlwt-future==0.8.0 \
-    tftpy==0.8.6 \
-    websocket-client==1.8.0 \
-    selenium==3.141.0 \
-    requests==2.31.0 \
-    pexpect==4.8.0 \
-    urllib3==1.26.20 \
-    Pillow==10.2.0 \
-    numpy==1.26.4 \
-    mysqlclient==2.2.4 \
-    paramiko==3.4.0 \
-    gevent==23.9.1 \
-    opencv-python==4.9.0.80 \
-    pytesseract==0.3.10 \
-    setuptools==80.9.0
+# Upgrade pip and install the common + flavor specific Python libraries
+# pkg-config and default-libmysqlclient-dev are only needed to compile mysqlclient, so they are removed afterwards
+COPY backend/requirements/ /opt/requirements/
+RUN case "${RDK_FLAVOR}" in \
+        RDKV)    FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkv.txt" ;; \
+        RDKB)    FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkb.txt" ;; \
+        UNIFIED) FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkv.txt -r /opt/requirements/rdkb.txt" ;; \
+    esac \
+ && apt-get update && apt-get install -y --no-install-recommends pkg-config default-libmysqlclient-dev \
+ && pip install --no-cache-dir pip==25.1.1 \
+ && pip install --no-cache-dir -r /opt/requirements/common.txt ${FLAVOR_REQUIREMENTS} \
+ && apt-get purge -y --auto-remove pkg-config default-libmysqlclient-dev \
+ && rm -rf /var/lib/apt/lists/*
 
 #  Install Maven
 ENV MAVEN_VERSION=3.9.9
@@ -92,10 +92,11 @@ RUN wget https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries
 ENV PATH=$MAVEN_HOME/bin:$PATH
 
 # Install Tomcat 11
-RUN wget https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.6/bin/apache-tomcat-11.0.6.tar.gz -P /tmp \
-    && tar xf /tmp/apache-tomcat-11.0.6.tar.gz -C /opt \
-    && mv /opt/apache-tomcat-11.0.6 /opt/tomcat \
-    && rm /tmp/apache-tomcat-11.0.6.tar.gz
+ENV TOMCAT_VERSION=11.0.29
+RUN wget https://archive.apache.org/dist/tomcat/tomcat-11/v${TOMCAT_VERSION}/bin/apache-tomcat-${TOMCAT_VERSION}.tar.gz -P /tmp \
+    && tar xf /tmp/apache-tomcat-${TOMCAT_VERSION}.tar.gz -C /opt \
+    && mv /opt/apache-tomcat-${TOMCAT_VERSION} /opt/tomcat \
+    && rm /tmp/apache-tomcat-${TOMCAT_VERSION}.tar.gz
 
 # Set Tomcat env
 ENV CATALINA_HOME=/opt/tomcat
@@ -122,7 +123,7 @@ RUN chmod +x /opt/install_chromedriver.sh
 # Set working directory
 WORKDIR /opt
 
-RUN /opt/clone_repo.sh "${RELEASE_TAG}" "${BACKEND_URL}"
+RUN /opt/clone_repo.sh "${RELEASE_TAG}" "${BACKEND_URL}" "${RDK_FLAVOR}"
 # Run the clone script to build the application with branch parameter
 
 # Build the Firebolt Certification app shipped in the tdk-core fileStore (copied by clone_repo.sh).
@@ -145,8 +146,9 @@ RUN FIREBOLT_SRC=/opt/tdk-testmanager-backend/src/main/webapp/fileStore/${FIREBO
     fi
 
 
-# Run the ChromeDriver installation script
-RUN /opt/install_chromedriver.sh || true
+# ChromeDriver is only needed for RDK-V (video) test execution
+RUN if [ "${RDK_FLAVOR}" != "RDKB" ]; then /opt/install_chromedriver.sh || true; \
+    else echo "Skipping ChromeDriver installation for RDKB deployment"; fi
 
 # Create setenv.sh for Tomcat to pass environment variables
 RUN echo '#!/bin/bash' > /opt/tomcat/bin/setenv.sh && \

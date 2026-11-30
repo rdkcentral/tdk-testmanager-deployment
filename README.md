@@ -82,22 +82,33 @@ chmod  +x  install_docker_and_launch.sh install-docker.sh launch-application.sh
 
 Run the script _install_docker_and_launch.sh_. This will install the required version of docker and bring up the application
 
-To deploy the latest tagged release run the following
+The RDK flavor is mandatory. If it is missing or invalid, the script stops with an error and the deployment is not started.
 
-```bash
- ./install_docker_and_launch.sh
-
-```
-
-To deploy a specific tagged release, pass it as argument
+The release tag is optional. If it is not provided, the `RELEASE_TAG` value from the `.env` file is used.
 
 ```bash
 
-./install_docker_and_launch.sh <RELEASE-TAG>
-
-Example : ./install_docker_and_launch.sh TDK_M149
+./install_docker_and_launch.sh [RELEASE-TAG] <RDKV|RDKB>
 
 ```
+
+| RDK flavor | Description                       | Test repositories cloned                                                 |
+| ---------- | --------------------------------- | ------------------------------------------------------------------------ |
+| `RDKV`     | RDK-V (Video) only deployment     | [tdk-video-tests](https://github.com/rdkcentral/tdk-video-tests)         |
+| `RDKB`     | RDK-B (Broadband) only deployment | [tdk-broadband-tests](https://github.com/rdkcentral/tdk-broadband-tests) |
+
+Examples :
+
+```bash
+# Deploy a specific release tag
+./install_docker_and_launch.sh TDK_M149 RDKV
+./install_docker_and_launch.sh TDK_M149 RDKB
+
+# Deploy the RELEASE_TAG configured in the .env file
+./install_docker_and_launch.sh RDKV
+```
+
+> **Note:** The selected flavor is saved as `RDK_FLAVOR` in the `.env` file. Redeploying an existing installation with a different flavor is blocked to avoid mixing RDK-V and RDK-B data.
 
 ##### What to expect :
 
@@ -179,7 +190,7 @@ systemctl start docker
 Then re-run the deployment script:
 
 ```bash
-./install_docker_and_launch.sh
+./install_docker_and_launch.sh [RELEASE-TAG] <RDKV|RDKB>
 ```
 
 </details>
@@ -233,7 +244,7 @@ systemctl disable mysql
 Then re-run the deployment script:
 
 ```bash
-./install_docker_and_launch.sh
+./install_docker_and_launch.sh [RELEASE-TAG] <RDKV|RDKB>
 ```
 
 </details>
@@ -387,7 +398,7 @@ After disabling the firewall, re-run the `curl` command and the script execution
 The Docker setup consists of three main services/containers:
 
 - **tdk-frontend**: Angular application served by Nginx
-- **tdk-backend**: Spring Boot application on Tomcat 11
+- **tdk-backend**: Spring Boot application on Tomcat 11 (Java 25)
 - **mysql-db**: MySQL 8.4 database
 
 All services run on a shared Docker network (`tdk-net`) for internal communication.

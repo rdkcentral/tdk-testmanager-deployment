@@ -23,41 +23,77 @@
 # Sets up permissions and starts Docker services
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="${SCRIPT_DIR}/.env"
 
-
-# Optional release tag argument
-RELEASE_TAG_ARG="$1"
-
-update_release_tag() {
-    local new_tag="$1"
-    local env_file="${SCRIPT_DIR}/.env"
-    
-    if [[ -z "$new_tag" ]]; then
-        return 0
-    fi
-    
-    if [[ ! -f "$env_file" ]]; then
-        log_message "ERROR: .env file not found at $env_file"
-        return 1
-    fi
-    
-    log_message "Updating RELEASE_TAG to: $new_tag"
-    sed -i "s|^RELEASE_TAG=.*|RELEASE_TAG=$new_tag|" "$env_file"
-    log_message "RELEASE_TAG updated successfully"
-}
+# Arguments: [RELEASE_TAG] <RDK_FLAVOR>; a single argument is treated as the RDK flavor
+if [[ $# -eq 1 ]]; then
+    RELEASE_TAG_ARG=""
+    RDK_FLAVOR_INPUT="$1"
+else
+    RELEASE_TAG_ARG="$1"
+    RDK_FLAVOR_INPUT="$2"
+fi
+RDK_FLAVOR_ARG="${RDK_FLAVOR_INPUT^^}"
+SUPPORTED_FLAVORS="RDKV RDKB UNIFIED"
+# Default compose project name is the folder name ("docker"), so the DB volume is docker_mysql-data
+MYSQL_VOLUME_NAME="$(basename "$SCRIPT_DIR")_mysql-data"
 
 log_message() {
     local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
     echo "[$timestamp] $1"
 }
 
+# Updates KEY=VALUE in .env, appending the key if it is not present
+set_env_value() {
+    local key="$1"
+    local value="$2"
+
+    if grep -q "^${key}=" "$ENV_FILE"; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "$ENV_FILE"
+    else
+        [[ -n "$(tail -c1 "$ENV_FILE")" ]] && echo "" >> "$ENV_FILE"
+        echo "${key}=${value}" >> "$ENV_FILE"
+    fi
+    log_message "${key} set to: ${value}"
+}
+
+get_env_value() {
+    grep "^$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d'=' -f2- | tr -d '[:space:]"'
+}
+
 log_message "Starting TDK Test Manager application setup..."
 
-
-# Update release tag if argument provided
-if [[ -n "$RELEASE_TAG_ARG" ]]; then
-    update_release_tag "$RELEASE_TAG_ARG"
+if [[ $# -gt 2 || -z "$RDK_FLAVOR_ARG" ]]; then
+    log_message "ERROR: RDK flavor is mandatory. Deployment not started."
+    log_message "Usage: $0 [RELEASE_TAG] <RDKV|RDKB|UNIFIED>"
+    exit 1
 fi
+
+case "$RDK_FLAVOR_ARG" in
+    RDKV|RDKB|UNIFIED) ;;
+    *)
+        log_message "ERROR: Invalid RDK flavor '$RDK_FLAVOR_INPUT'. Supported values: $SUPPORTED_FLAVORS. Deployment not started."
+        exit 1
+        ;;
+esac
+
+if [[ ! -f "$ENV_FILE" ]]; then
+    log_message "ERROR: .env file not found at $ENV_FILE"
+    exit 1
+fi
+
+RELEASE_TAG_SOURCE="command line"
+if [[ -z "$RELEASE_TAG_ARG" ]]; then
+    RELEASE_TAG_ARG="$(get_env_value RELEASE_TAG)"
+    RELEASE_TAG_SOURCE=".env"
+    if [[ -z "$RELEASE_TAG_ARG" ]]; then
+        log_message "ERROR: Release tag not provided and RELEASE_TAG is not set in $ENV_FILE. Deployment not started."
+        exit 1
+    fi
+fi
+
+log_message "Release tag: $RELEASE_TAG_ARG (from $RELEASE_TAG_SOURCE)"
+log_message "RDK flavor : $RDK_FLAVOR_ARG"
 
 # Verify database directory exists
 if [ ! -d "${SCRIPT_DIR}/database" ]; then
@@ -89,6 +125,24 @@ while ! docker info >/dev/null 2>&1; do
     sleep 1
 done
 log_message "Docker daemon is running."
+
+# Prevent switching flavor on an existing database (only RDKV/RDKB -> UNIFIED is allowed)
+PREVIOUS_FLAVOR="$(get_env_value RDK_FLAVOR)"
+PREVIOUS_FLAVOR="${PREVIOUS_FLAVOR^^}"
+if [[ -n "$PREVIOUS_FLAVOR" && "$PREVIOUS_FLAVOR" != "$RDK_FLAVOR_ARG" ]] \
+    && docker volume inspect "$MYSQL_VOLUME_NAME" >/dev/null 2>&1; then
+    if [[ "$RDK_FLAVOR_ARG" == "UNIFIED" ]]; then
+        log_message "WARNING: Changing deployment flavor from $PREVIOUS_FLAVOR to UNIFIED on existing database volume '$MYSQL_VOLUME_NAME'."
+    else
+        log_message "ERROR: Existing database volume '$MYSQL_VOLUME_NAME' was deployed with flavor '$PREVIOUS_FLAVOR'."
+        log_message "Switching to '$RDK_FLAVOR_ARG' would mix RDK-V and RDK-B data. Deployment not started."
+        log_message "Redeploy with flavor '$PREVIOUS_FLAVOR', or back up the data and remove the volumes for a clean '$RDK_FLAVOR_ARG' install."
+        exit 1
+    fi
+fi
+
+set_env_value "RELEASE_TAG" "$RELEASE_TAG_ARG"
+set_env_value "RDK_FLAVOR" "$RDK_FLAVOR_ARG"
 
 # Check if port 3306 is occupied by a non-Docker process
 log_message "Checking if port 3306 is available..."

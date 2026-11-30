@@ -37,7 +37,8 @@ WORKDIR /app
 # Replace <YOUR_REPO_URL> with the actual URL of your Git repository
 RUN apk add --no-cache git && \
     git clone "https://github.com/rdkcentral/tdk-testmanager-frontend.git" && \
-    cd tdk-testmanager-frontend/ && git checkout ${RELEASE_TAG}
+    cd tdk-testmanager-frontend/ && \
+    { git checkout "${RELEASE_TAG}" || { echo "Warning: ${RELEASE_TAG} not found in frontend repo, using main..." && git checkout main; }; }
 
 
 # Set working directory to the Angular project inside the cloned repo
@@ -68,8 +69,9 @@ RUN apk add --no-cache git
 # Clone deployment repo
 RUN git clone "https://github.com/rdkcentral/tdk-testmanager-deployment.git"
 
-# Switch to the specified branch
-RUN cd tdk-testmanager-deployment && git checkout ${RELEASE_TAG}
+# Switch to the specified branch, then navigate to the directory
+RUN cd tdk-testmanager-deployment && \
+    { git checkout "${RELEASE_TAG}" || { echo "Warning: ${RELEASE_TAG} not found in deployment repo, using main..." && git checkout main; }; }
 
 # Move into nodeapp
 WORKDIR /nodeapp/tdk-testmanager-deployment/frontend-deployment-nodeapp
