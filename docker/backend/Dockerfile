@@ -23,6 +23,8 @@ ARG RELEASE_TAG=main
 ARG BACKEND_URL
 # Deployment flavor: RDKV, RDKB or UNIFIED (no default, must be provided); selects packages and test repositories
 ARG RDK_FLAVOR
+# Keep the flavor at runtime so WAR generation follows the deployment flavor
+ENV RDK_FLAVOR=${RDK_FLAVOR}
 # Note: 'main' is the default branch name if not set from environment variable
 
 # Set environment variables

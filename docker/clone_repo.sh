@@ -40,7 +40,7 @@ else
 fi
 
 echo "Final RELEASE_TAG: '$RELEASE_TAG'"
-RDKV_TEST_BRANCH="${RDKV_TEST_BRANCH:-feature/TDK-12835_New_Repo}"
+RDKV_TEST_BRANCH="${RDKV_TEST_BRANCH:-develop}"
 BACKEND_URL="${2:-http://localhost:8443/tdkservice}"
 echo "BACKEND_URL: '$BACKEND_URL'"
 
