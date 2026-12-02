@@ -41,6 +41,7 @@ fi
 
 echo "Final RELEASE_TAG: '$RELEASE_TAG'"
 RDKV_TEST_BRANCH="${RDKV_TEST_BRANCH:-develop}"
+RDKB_TEST_BRANCH="${RDKB_TEST_BRANCH:-feature/RDKREADY-2565-migrate-broadband-framework}"
 BACKEND_URL="${2:-http://localhost:8443/tdkservice}"
 echo "BACKEND_URL: '$BACKEND_URL'"
 
@@ -108,7 +109,7 @@ for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
     if [ "$repoDir" == "$rdkvDir" ]; then
         clone_test_repo "$rdkvRepo" "$rdkvDir" "$RDKV_TEST_BRANCH"
     else
-        clone_test_repo "$rdkbRepo" "$rdkbDir" "$RELEASE_TAG"
+        clone_test_repo "$rdkbRepo" "$rdkbDir" "$RDKB_TEST_BRANCH"
     fi
 done
 
