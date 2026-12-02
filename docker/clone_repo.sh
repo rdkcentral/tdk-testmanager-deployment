@@ -41,7 +41,9 @@ fi
 
 echo "Final RELEASE_TAG: '$RELEASE_TAG'"
 RDKV_TEST_BRANCH="${RDKV_TEST_BRANCH:-develop}"
-RDKB_TEST_BRANCH="${RDKB_TEST_BRANCH:-feature/RDKREADY-2565-migrate-broadband-framework}"
+RDKB_TEST_BRANCH="${RDKB_TEST_BRANCH:-develop}"
+# Testing only: the migration PR comes from a fork, so it is fetched by PR number; set RDKB_TEST_PR to empty to use RDKB_TEST_BRANCH
+RDKB_TEST_PR="${RDKB_TEST_PR-1}"
 BACKEND_URL="${2:-http://localhost:8443/tdkservice}"
 echo "BACKEND_URL: '$BACKEND_URL'"
 
@@ -80,13 +82,25 @@ case "$RDK_FLAVOR" in
     UNIFIED) FLAVOR_REPO_DIRS=("$rdkvDir" "$rdkbDir") ;;
 esac
 
-# Clones a flavor test repository at RELEASE_TAG, falling back to main; aborts the build if both fail
+# Clones a flavor test repository at the given branch, falling back to main; aborts the build if both fail
+# An optional pull request number (4th argument) is tried first and checks out refs/pull/<n>/head
 clone_test_repo() {
     local repoUrl="$1"
     local repoDir="$2"
     local branch="$3"
-    echo "Cloning $repoDir repository at branch $branch..."
+    local prNumber="$4"
     if [ -d "$repoDir" ]; then rm -rf "$repoDir"; fi
+    if [ -n "$prNumber" ]; then
+        echo "Cloning $repoDir repository at pull request #$prNumber..."
+        if git clone "$repoUrl" "$repoDir" \
+            && git -C "$repoDir" fetch origin "pull/$prNumber/head:pr-$prNumber" \
+            && git -C "$repoDir" checkout "pr-$prNumber"; then
+            return 0
+        fi
+        echo "Warning: Unable to check out pull request #$prNumber of $repoDir, trying branch $branch..."
+        rm -rf "$repoDir"
+    fi
+    echo "Cloning $repoDir repository at branch $branch..."
     git clone -b "$branch" "$repoUrl" "$repoDir" || {
         echo "Warning: Branch $branch not found in $repoDir repo, trying main..."
         git clone -b "main" "$repoUrl" "$repoDir"
@@ -109,7 +123,7 @@ for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
     if [ "$repoDir" == "$rdkvDir" ]; then
         clone_test_repo "$rdkvRepo" "$rdkvDir" "$RDKV_TEST_BRANCH"
     else
-        clone_test_repo "$rdkbRepo" "$rdkbDir" "$RDKB_TEST_BRANCH"
+        clone_test_repo "$rdkbRepo" "$rdkbDir" "$RDKB_TEST_BRANCH" "$RDKB_TEST_PR"
     fi
 done
 
