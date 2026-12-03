@@ -22,4 +22,3 @@ selenium==3.141.0
 requests==2.31.0
 pexpect==4.8.0
 urllib3==1.26.20
-#mysqlclient==2.2.4
