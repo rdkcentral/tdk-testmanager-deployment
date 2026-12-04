@@ -13,5 +13,6 @@
 	 <include file="db/changelogs/release-M152/release-M152.xml"/>
 	 <include file="db/changelogs/release-M153/release-M153.xml"/>
 	 <include file="db/changelogs/release-M154/release-M154.xml"/>
+      <include file="db/changelogs/release-M155/release-M155.xml"/>
      <!-- Add more releases as needed -->
 </databaseChangeLog>
