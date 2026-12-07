@@ -145,6 +145,23 @@ for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
     echo "FileStore from $repoDir copied successfully."
 done
 
+# Place the app upgrade and WAR generation scripts in the backend fileStore
+# (copied into the image by the Dockerfile at UPGRADE_SCRIPTS_SRC)
+UPGRADE_SCRIPTS_SRC="${UPGRADE_SCRIPTS_SRC:-/opt/upgrade-scripts}"
+if [ -d "$UPGRADE_SCRIPTS_SRC" ]; then
+    echo "Copying app upgrade scripts to backend fileStore..."
+    mkdir -p "$FILESTORE_DEST/appDeploymentScripts"
+    cp "$UPGRADE_SCRIPTS_SRC/appDeploymentScripts/app_upgrade_config_backup.sh" "$FILESTORE_DEST/appDeploymentScripts/"
+    cp "$UPGRADE_SCRIPTS_SRC/appDeploymentScripts/app_upgrade_deploy_new_war.sh" "$FILESTORE_DEST/appDeploymentScripts/"
+    cp "$UPGRADE_SCRIPTS_SRC/war_generation.sh" "$FILESTORE_DEST/"
+    chmod +x "$FILESTORE_DEST/appDeploymentScripts/app_upgrade_config_backup.sh" \
+             "$FILESTORE_DEST/appDeploymentScripts/app_upgrade_deploy_new_war.sh" \
+             "$FILESTORE_DEST/war_generation.sh"
+    echo "App upgrade scripts copied to $FILESTORE_DEST successfully."
+else
+    echo "Warning: $UPGRADE_SCRIPTS_SRC not found, app upgrade scripts not placed in fileStore."
+fi
+
 # Modify tm.config with backend URL
 echo "Modifying tm.config with backend URL"
 TM_CONFIG_FILE="$FILESTORE_DEST/tm.config"

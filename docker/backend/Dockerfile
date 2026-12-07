@@ -122,6 +122,10 @@ COPY install_chromedriver.sh /opt/install_chromedriver.sh
 # Add the shell script as executable
 RUN chmod +x /opt/install_chromedriver.sh
 
+# Copy the app upgrade and WAR generation scripts; clone_repo.sh places them in the backend fileStore
+COPY backend/appDeploymentScripts/ /opt/upgrade-scripts/appDeploymentScripts/
+COPY backend/war_generation.sh /opt/upgrade-scripts/war_generation.sh
+
 # Set working directory
 WORKDIR /opt
 
@@ -136,15 +140,19 @@ ARG FIREBOLT_DIR=firebolt_webapp
 # The default report publish URL is derived from BACKEND_URL (http://{IP}:8443/tdkservice/ -> http://{IP}:8443/firebolt-reports/)
 RUN FIREBOLT_SRC=/opt/tdk-testmanager-backend/src/main/webapp/fileStore/${FIREBOLT_DIR}; \
     REPORT_URL="${BACKEND_URL%tdkservice*}firebolt-reports/"; \
-    if [ -d "$FIREBOLT_SRC" ]; then \
-        cp -r "$FIREBOLT_SRC" /opt/firebolt-app \
-        && cd /opt/firebolt-app \
-        && { [ -z "$BACKEND_URL" ] || sed -i "s|^export const DEFAULT_REPORT_PUBLISH_URL = .*|export const DEFAULT_REPORT_PUBLISH_URL = '${REPORT_URL}';|" src/config/runtime.ts; } \
-        && npm install \
-        && npm run build \
-        || { echo "WARNING: Firebolt build failed, continuing without Firebolt"; rm -rf /opt/firebolt-app; }; \
+    if [ "${RDK_FLAVOR}" = "RDKV" ] || [ "${RDK_FLAVOR}" = "UNIFIED" ]; then \
+        if [ -d "$FIREBOLT_SRC" ]; then \
+            cp -r "$FIREBOLT_SRC" /opt/firebolt-app \
+            && cd /opt/firebolt-app \
+            && { [ -z "$BACKEND_URL" ] || sed -i "s|^export const DEFAULT_REPORT_PUBLISH_URL = .*|export const DEFAULT_REPORT_PUBLISH_URL = '${REPORT_URL}';|" src/config/runtime.ts; } \
+            && npm install \
+            && npm run build \
+            || { echo "WARNING: Firebolt build failed, continuing without Firebolt"; rm -rf /opt/firebolt-app; }; \
+        else \
+            echo "WARNING: $FIREBOLT_SRC not found, skipping Firebolt"; \
+        fi; \
     else \
-        echo "WARNING: $FIREBOLT_SRC not found, skipping Firebolt"; \
+        echo "Skipping Firebolt build for ${RDK_FLAVOR} deployment"; \
     fi
 
 
