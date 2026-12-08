@@ -124,6 +124,21 @@ git clone --single-branch -b "$RELEASE_TAG" "$deploymentRepo" || {
     git clone --single-branch -b "main" "$deploymentRepo"
 }
 
+# Move RDK-V package scripts to the fileStore root for RDKV and UNIFIED builds.
+if [ "$RDK_FLAVOR" = "RDKV" ] || [ "$RDK_FLAVOR" = "UNIFIED" ]; then
+    rdkvFileStore="$rdkvDir/$REPO_FILESTORE_PATH"
+    packageScriptsDir="$rdkvFileStore/packageScripts"
+    if [ -d "$packageScriptsDir" ]; then
+        echo "Moving RDK-V package scripts to $rdkvFileStore..."
+        find "$packageScriptsDir" -mindepth 1 -maxdepth 1 -exec mv -t "$rdkvFileStore" -- {} + || {
+            echo "ERROR: Unable to move package scripts from $packageScriptsDir"
+            exit 1
+        }
+        rmdir "$packageScriptsDir"
+    else
+        echo "No packageScripts folder found at $packageScriptsDir; skipping move."
+    fi
+fi
 
 # Copy the fileStore of each flavor repository into the backend
 mkdir -p "$FILESTORE_DEST"
