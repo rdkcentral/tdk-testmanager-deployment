@@ -33,7 +33,7 @@ ENV TZ=Etc/UTC
 
 # Install system tools and Python 3.12, plus the system packages specific to the RDK flavor
 RUN RDKV_APT_PACKAGES="cmake file=1:5.45-3build1 bc=1.07.1-3ubuntu4" \
- && RDKB_APT_PACKAGES="inetutils-ping sshpass openssh-client" \
+ && RDKB_APT_PACKAGES="inetutils-ping" \
  && case "${RDK_FLAVOR}" in \
         RDKV)    FLAVOR_APT_PACKAGES="${RDKV_APT_PACKAGES}" ;; \
         RDKB)    FLAVOR_APT_PACKAGES="${RDKB_APT_PACKAGES}" ;; \
@@ -46,6 +46,8 @@ RUN RDKV_APT_PACKAGES="cmake file=1:5.45-3build1 bc=1.07.1-3ubuntu4" \
     python3.12-venv \
     python3.12-dev \
     python3-pip \
+    sshpass \
+    openssh-client \
     vim \
     net-tools \
     unzip \
