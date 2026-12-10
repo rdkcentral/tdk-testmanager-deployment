@@ -87,7 +87,7 @@ RUN case "${RDK_FLAVOR}" in \
  && rm -rf /var/lib/apt/lists/*
 
 #  Install Maven
-ENV MAVEN_VERSION=3.9.9
+ENV MAVEN_VERSION=3.10.2
 ENV MAVEN_HOME=/opt/maven
 RUN wget https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz -P /tmp \
  && tar -xzvf /tmp/apache-maven-${MAVEN_VERSION}-bin.tar.gz -C /opt \
