@@ -21,10 +21,10 @@ FROM ubuntu:24.04
 # Build argument for branch name
 ARG RELEASE_TAG=main
 ARG BACKEND_URL
-# Deployment flavor: RDKV, RDKB or UNIFIED (no default, must be provided); selects packages and test repositories
-ARG RDK_FLAVOR
+# Deployment flavor: RDKV, RDKB or RDKV,RDKB (no default, must be provided); selects packages and test repositories
+ARG RDK_FLAVOUR
 # Keep the flavor at runtime so WAR generation follows the deployment flavor
-ENV RDK_FLAVOR=${RDK_FLAVOR}
+ENV RDK_FLAVOUR=${RDK_FLAVOUR}
 # Note: 'main' is the default branch name if not set from environment variable
 
 # Set environment variables
@@ -34,13 +34,13 @@ ENV TZ=Etc/UTC
 # Install system tools and Python 3.12, plus the system packages specific to the RDK flavor
 RUN RDKV_APT_PACKAGES="cmake file=1:5.45-3build1 bc=1.07.1-3ubuntu4" \
  && RDKB_APT_PACKAGES="inetutils-ping" \
- && case "${RDK_FLAVOR}" in \
+ && case "${RDK_FLAVOUR}" in \
         RDKV)    FLAVOR_APT_PACKAGES="${RDKV_APT_PACKAGES}" ;; \
         RDKB)    FLAVOR_APT_PACKAGES="${RDKB_APT_PACKAGES}" ;; \
-        UNIFIED) FLAVOR_APT_PACKAGES="${RDKV_APT_PACKAGES} ${RDKB_APT_PACKAGES}" ;; \
-        *) echo "ERROR: RDK_FLAVOR must be RDKV, RDKB or UNIFIED (got: '${RDK_FLAVOR}')" && exit 1 ;; \
+        RDKV,RDKB) FLAVOR_APT_PACKAGES="${RDKV_APT_PACKAGES} ${RDKB_APT_PACKAGES}" ;; \
+        *) echo "ERROR: RDK_FLAVOUR must be RDKV, RDKB or RDKV,RDKB (got: '${RDK_FLAVOUR}')" && exit 1 ;; \
     esac \
- && echo "Installing system packages for ${RDK_FLAVOR}: ${FLAVOR_APT_PACKAGES}" \
+ && echo "Installing system packages for ${RDK_FLAVOUR}: ${FLAVOR_APT_PACKAGES}" \
  && apt-get update && apt-get upgrade -y && apt-get install -y \
     python3.12 \
     python3.12-venv \
@@ -75,10 +75,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Upgrade pip and install the common + flavor specific Python libraries
 # pkg-config and default-libmysqlclient-dev are only needed to compile mysqlclient, so they are removed afterwards
 COPY backend/requirements/ /opt/requirements/
-RUN case "${RDK_FLAVOR}" in \
+RUN case "${RDK_FLAVOUR}" in \
         RDKV)    FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkv.txt" ;; \
         RDKB)    FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkb.txt" ;; \
-        UNIFIED) FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkv.txt -r /opt/requirements/rdkb.txt" ;; \
+        RDKV,RDKB) FLAVOR_REQUIREMENTS="-r /opt/requirements/rdkv.txt -r /opt/requirements/rdkb.txt" ;; \
     esac \
  && apt-get update && apt-get install -y --no-install-recommends pkg-config default-libmysqlclient-dev \
  && pip install --no-cache-dir pip==25.1.1 \
@@ -131,7 +131,7 @@ COPY backend/war_generation.sh /opt/upgrade-scripts/war_generation.sh
 # Set working directory
 WORKDIR /opt
 
-RUN /opt/clone_repo.sh "${RELEASE_TAG}" "${BACKEND_URL}" "${RDK_FLAVOR}"
+RUN /opt/clone_repo.sh "${RELEASE_TAG}" "${BACKEND_URL}" "${RDK_FLAVOUR}"
 # Run the clone script to build the application with branch parameter
 
 # Build the Firebolt Certification app shipped in the tdk-core fileStore (copied by clone_repo.sh).
@@ -142,7 +142,7 @@ ARG FIREBOLT_DIR=firebolt_webapp
 # The default report publish URL is derived from BACKEND_URL (http://{IP}:8443/tdkservice/ -> http://{IP}:8443/firebolt-reports/)
 RUN FIREBOLT_SRC=/opt/tdk-testmanager-backend/src/main/webapp/fileStore/${FIREBOLT_DIR}; \
     REPORT_URL="${BACKEND_URL%tdkservice*}firebolt-reports/"; \
-    if [ "${RDK_FLAVOR}" = "RDKV" ] || [ "${RDK_FLAVOR}" = "UNIFIED" ]; then \
+    if [ "${RDK_FLAVOUR}" = "RDKV" ] || [ "${RDK_FLAVOUR}" = "RDKV,RDKB" ]; then \
         if [ -d "$FIREBOLT_SRC" ]; then \
             cp -r "$FIREBOLT_SRC" /opt/firebolt-app \
             && cd /opt/firebolt-app \
@@ -154,12 +154,12 @@ RUN FIREBOLT_SRC=/opt/tdk-testmanager-backend/src/main/webapp/fileStore/${FIREBO
             echo "WARNING: $FIREBOLT_SRC not found, skipping Firebolt"; \
         fi; \
     else \
-        echo "Skipping Firebolt build for ${RDK_FLAVOR} deployment"; \
+        echo "Skipping Firebolt build for ${RDK_FLAVOUR} deployment"; \
     fi
 
 
 # ChromeDriver is only needed for RDK-V (video) test execution
-RUN if [ "${RDK_FLAVOR}" != "RDKB" ]; then /opt/install_chromedriver.sh || true; \
+RUN if [ "${RDK_FLAVOUR}" != "RDKB" ]; then /opt/install_chromedriver.sh || true; \
     else echo "Skipping ChromeDriver installation for RDKB deployment"; fi
 
 # Create setenv.sh for Tomcat to pass environment variables

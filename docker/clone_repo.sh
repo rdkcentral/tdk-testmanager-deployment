@@ -45,15 +45,15 @@ RDKB_TEST_BRANCH="${RDKB_TEST_BRANCH:-develop}"
 BACKEND_URL="${2:-http://localhost:8443/tdkservice}"
 echo "BACKEND_URL: '$BACKEND_URL'"
 
-# RDK flavor: command line argument first, then RDK_FLAVOR from .env (manual execution)
-RDK_FLAVOR="${3:-$RDK_FLAVOR}"
-RDK_FLAVOR="${RDK_FLAVOR^^}"
-case "$RDK_FLAVOR" in
-    RDKV|RDKB|UNIFIED)
-        echo "RDK_FLAVOR: '$RDK_FLAVOR'"
+# RDK flavor: command line argument first, then RDK_FLAVOUR from .env (manual execution)
+RDK_FLAVOUR="${3:-$RDK_FLAVOUR}"
+RDK_FLAVOUR="${RDK_FLAVOUR^^}"
+case "$RDK_FLAVOUR" in
+    RDKV|RDKB|RDKV,RDKB)
+        echo "RDK_FLAVOUR: '$RDK_FLAVOUR'"
         ;;
     *)
-        echo "ERROR: RDK flavor is mandatory and must be one of RDKV, RDKB or UNIFIED (got: '$RDK_FLAVOR')"
+        echo "ERROR: RDK flavor is mandatory and must be one of RDKV, RDKB or RDKV,RDKB (got: '$RDK_FLAVOUR')"
         exit 1
         ;;
 esac
@@ -73,11 +73,11 @@ deploymentDir="tdk-testmanager-deployment"
 REPO_FILESTORE_PATH="framework/fileStore"
 FILESTORE_DEST="$backendDir/src/main/webapp/fileStore"
 
-# Test repositories required by the selected flavor; for UNIFIED, RDK-V is first so its common framework files take precedence
-case "$RDK_FLAVOR" in
+# Test repositories required by the selected flavor; for RDKV,RDKB, RDK-V is first so its common framework files take precedence
+case "$RDK_FLAVOUR" in
     RDKV)    FLAVOR_REPO_DIRS=("$rdkvDir") ;;
     RDKB)    FLAVOR_REPO_DIRS=("$rdkbDir") ;;
-    UNIFIED) FLAVOR_REPO_DIRS=("$rdkvDir" "$rdkbDir") ;;
+    RDKV,RDKB) FLAVOR_REPO_DIRS=("$rdkvDir" "$rdkbDir") ;;
 esac
 
 # Clones a flavor test repository at the given branch, falling back to main; aborts the build if both fail
@@ -124,8 +124,8 @@ git clone --single-branch -b "$RELEASE_TAG" "$deploymentRepo" || {
     git clone --single-branch -b "main" "$deploymentRepo"
 }
 
-# Move RDK-V package scripts to the fileStore root for RDKV and UNIFIED builds.
-if [ "$RDK_FLAVOR" = "RDKV" ] || [ "$RDK_FLAVOR" = "UNIFIED" ]; then
+# Move RDK-V package scripts to the fileStore root for RDKV and RDKV,RDKB builds.
+if [ "$RDK_FLAVOUR" = "RDKV" ] || [ "$RDK_FLAVOUR" = "RDKV,RDKB" ]; then
     rdkvFileStore="$rdkvDir/$REPO_FILESTORE_PATH"
     packageScriptsDir="$rdkvFileStore/packageScripts"
     if [ -d "$packageScriptsDir" ]; then

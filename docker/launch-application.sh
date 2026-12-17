@@ -25,16 +25,16 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/.env"
 
-# Arguments: [RELEASE_TAG] <RDK_FLAVOR>; a single argument is treated as the RDK flavor
+# Arguments: [RELEASE_TAG] <RDK_FLAVOUR>; a single argument is treated as the RDK flavor
 if [[ $# -eq 1 ]]; then
     RELEASE_TAG_ARG=""
-    RDK_FLAVOR_INPUT="$1"
+    RDK_FLAVOUR_INPUT="$1"
 else
     RELEASE_TAG_ARG="$1"
-    RDK_FLAVOR_INPUT="$2"
+    RDK_FLAVOUR_INPUT="$2"
 fi
-RDK_FLAVOR_ARG="${RDK_FLAVOR_INPUT^^}"
-SUPPORTED_FLAVORS="RDKV RDKB UNIFIED"
+RDK_FLAVOUR_ARG="${RDK_FLAVOUR_INPUT^^}"
+SUPPORTED_FLAVORS="RDKV RDKB RDKV,RDKB"
 # Default compose project name is the folder name ("docker"), so the DB volume is docker_mysql-data
 MYSQL_VOLUME_NAME="$(basename "$SCRIPT_DIR")_mysql-data"
 
@@ -63,16 +63,16 @@ get_env_value() {
 
 log_message "Starting TDK Test Manager application setup..."
 
-if [[ $# -gt 2 || -z "$RDK_FLAVOR_ARG" ]]; then
+if [[ $# -gt 2 || -z "$RDK_FLAVOUR_ARG" ]]; then
     log_message "ERROR: RDK flavor is mandatory. Deployment not started."
-    log_message "Usage: $0 [RELEASE_TAG] <RDKV|RDKB|UNIFIED>"
+    log_message "Usage: $0 [RELEASE_TAG] <RDKV|RDKB|RDKV,RDKB>"
     exit 1
 fi
 
-case "$RDK_FLAVOR_ARG" in
-    RDKV|RDKB|UNIFIED) ;;
+case "$RDK_FLAVOUR_ARG" in
+    RDKV|RDKB|RDKV,RDKB) ;;
     *)
-        log_message "ERROR: Invalid RDK flavor '$RDK_FLAVOR_INPUT'. Supported values: $SUPPORTED_FLAVORS. Deployment not started."
+        log_message "ERROR: Invalid RDK flavor '$RDK_FLAVOUR_INPUT'. Supported values: $SUPPORTED_FLAVORS. Deployment not started."
         exit 1
         ;;
 esac
@@ -93,7 +93,7 @@ if [[ -z "$RELEASE_TAG_ARG" ]]; then
 fi
 
 log_message "Release tag: $RELEASE_TAG_ARG (from $RELEASE_TAG_SOURCE)"
-log_message "RDK flavor : $RDK_FLAVOR_ARG"
+log_message "RDK flavor : $RDK_FLAVOUR_ARG"
 
 # Verify database directory exists
 if [ ! -d "${SCRIPT_DIR}/database" ]; then
@@ -126,23 +126,23 @@ while ! docker info >/dev/null 2>&1; do
 done
 log_message "Docker daemon is running."
 
-# Prevent switching flavor on an existing database (only RDKV/RDKB -> UNIFIED is allowed)
-PREVIOUS_FLAVOR="$(get_env_value RDK_FLAVOR)"
+# Prevent switching flavor on an existing database (only RDKV or RDKB -> RDKV,RDKB is allowed)
+PREVIOUS_FLAVOR="$(get_env_value RDK_FLAVOUR)"
 PREVIOUS_FLAVOR="${PREVIOUS_FLAVOR^^}"
-if [[ -n "$PREVIOUS_FLAVOR" && "$PREVIOUS_FLAVOR" != "$RDK_FLAVOR_ARG" ]] \
+if [[ -n "$PREVIOUS_FLAVOR" && "$PREVIOUS_FLAVOR" != "$RDK_FLAVOUR_ARG" ]] \
     && docker volume inspect "$MYSQL_VOLUME_NAME" >/dev/null 2>&1; then
-    if [[ "$RDK_FLAVOR_ARG" == "UNIFIED" ]]; then
-        log_message "WARNING: Changing deployment flavor from $PREVIOUS_FLAVOR to UNIFIED on existing database volume '$MYSQL_VOLUME_NAME'."
+    if [[ "$RDK_FLAVOUR_ARG" == "RDKV,RDKB" ]]; then
+        log_message "WARNING: Changing deployment flavor from $PREVIOUS_FLAVOR to RDKV,RDKB on existing database volume '$MYSQL_VOLUME_NAME'."
     else
         log_message "ERROR: Existing database volume '$MYSQL_VOLUME_NAME' was deployed with flavor '$PREVIOUS_FLAVOR'."
-        log_message "Switching to '$RDK_FLAVOR_ARG' would mix RDK-V and RDK-B data. Deployment not started."
-        log_message "Redeploy with flavor '$PREVIOUS_FLAVOR', or back up the data and remove the volumes for a clean '$RDK_FLAVOR_ARG' install."
+        log_message "Switching to '$RDK_FLAVOUR_ARG' would mix RDK-V and RDK-B data. Deployment not started."
+        log_message "Redeploy with flavor '$PREVIOUS_FLAVOR', or back up the data and remove the volumes for a clean '$RDK_FLAVOUR_ARG' install."
         exit 1
     fi
 fi
 
 set_env_value "RELEASE_TAG" "$RELEASE_TAG_ARG"
-set_env_value "RDK_FLAVOR" "$RDK_FLAVOR_ARG"
+set_env_value "RDK_FLAVOUR" "$RDK_FLAVOUR_ARG"
 
 # Check if port 3306 is occupied by a non-Docker process
 log_message "Checking if port 3306 is available..."

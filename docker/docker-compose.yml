@@ -37,7 +37,7 @@ services:
       args:
         RELEASE_TAG: ${RELEASE_TAG:-develop}
         BACKEND_URL: ${BACKEND_URL}
-        RDK_FLAVOR: ${RDK_FLAVOR:-} # Validated by launch-application.sh and clone_repo.sh
+        RDK_FLAVOUR: ${RDK_FLAVOUR:-} # Validated by launch-application.sh and clone_repo.sh
     container_name: tdk-backend
     restart: unless-stopped
     depends_on:

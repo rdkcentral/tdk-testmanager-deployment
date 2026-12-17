@@ -92,10 +92,11 @@ The release tag is optional. If it is not provided, the `RELEASE_TAG` value from
 
 ```
 
-| RDK flavor | Description                       | Test repositories cloned                                                 |
-| ---------- | --------------------------------- | ------------------------------------------------------------------------ |
-| `RDKV`     | RDK-V (Video) only deployment     | [tdk-video-tests](https://github.com/rdkcentral/tdk-video-tests)         |
-| `RDKB`     | RDK-B (Broadband) only deployment | [tdk-broadband-tests](https://github.com/rdkcentral/tdk-broadband-tests) |
+| RDK flavor  | Description                         | Test repositories cloned                                                                                                                      |
+| ----------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RDKV`      | RDK-V (Video) only deployment       | [tdk-video-tests](https://github.com/rdkcentral/tdk-video-tests)                                                                              |
+| `RDKB`      | RDK-B (Broadband) only deployment   | [tdk-broadband-tests](https://github.com/rdkcentral/tdk-broadband-tests)                                                                      |
+| `RDKV,RDKB` | Combined RDK-V and RDK-B deployment | [tdk-video-tests](https://github.com/rdkcentral/tdk-video-tests) and [tdk-broadband-tests](https://github.com/rdkcentral/tdk-broadband-tests) |
 
 Examples :
 
@@ -103,12 +104,13 @@ Examples :
 # Deploy a specific release tag
 ./install_docker_and_launch.sh TDK_M149 RDKV
 ./install_docker_and_launch.sh TDK_M149 RDKB
+./install_docker_and_launch.sh TDK_M149 RDKV,RDKB
 
 # Deploy the RELEASE_TAG configured in the .env file
 ./install_docker_and_launch.sh RDKV
 ```
 
-> **Note:** The selected flavor is saved as `RDK_FLAVOR` in the `.env` file. Redeploying an existing installation with a different flavor is blocked to avoid mixing RDK-V and RDK-B data.
+> **Note:** The selected flavor is saved as `RDK_FLAVOUR` in the `.env` file. Redeploying an existing installation with a different flavor is blocked to avoid mixing RDK-V and RDK-B data.
 
 ##### What to expect :
 
