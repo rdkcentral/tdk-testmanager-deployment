@@ -194,9 +194,28 @@ if [ -d "$deploymentDir/datamigration" ]; then
     # Create the db directory if it doesn't exist
     mkdir -p "$backendDir/src/main/resources/db"
 
-    # Copy all contents from datamigration to the backend db folder
-    cp -r "$deploymentDir/datamigration/"* "$backendDir/src/main/resources/db/"
-    echo "Datamigration files copied to backend src/main/resources/db successfully."
+    # Copy only the Liquibase changelogs; the recovery dumps are handled flavor-wise below
+    if [ ! -d "$deploymentDir/datamigration/changelogs" ]; then
+        echo "ERROR: changelogs folder not found in $deploymentDir/datamigration"
+        exit 1
+    fi
+    cp -r "$deploymentDir/datamigration/changelogs" "$backendDir/src/main/resources/db/"
+    echo "Datamigration changelogs copied to backend src/main/resources/db successfully."
+
+     # Copy only the selected flavor's recovery folder (db/recovery/<FLAVOR>/), which the backend resolves at runtime from RDK_FLAVOUR
+    # (both flavors together, "RDKV,RDKB", use the UNIFIED folder)
+    RECOVERY_FLAVOR="$RDK_FLAVOUR"
+    case "$RECOVERY_FLAVOR" in
+        RDKV,RDKB) RECOVERY_FLAVOR="UNIFIED" ;;
+    esac
+    recoveryDir="$deploymentDir/datamigration/recovery/${RECOVERY_FLAVOR,,}"
+    if ! ls "$recoveryDir"/*.sql >/dev/null 2>&1; then
+        echo "ERROR: No recovery dump (*.sql) found for flavor $RECOVERY_FLAVOR in $recoveryDir"
+        exit 1
+    fi
+    mkdir -p "$backendDir/src/main/resources/db/recovery"
+    cp -r "$recoveryDir" "$backendDir/src/main/resources/db/recovery/"
+    echo "Datamigration files ($RECOVERY_FLAVOR recovery dump) copied to backend src/main/resources/db successfully."
 else
     echo "Warning: Datamigration folder not found in deployment repo."
 fi

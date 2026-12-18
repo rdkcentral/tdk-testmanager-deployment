@@ -10,7 +10,7 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./database/init:/docker-entrypoint-initdb.d
+      - ./database/init/${DB_INIT_FLAVOR:?DB_INIT_FLAVOR is not set, run launch-application.sh <flavor>}:/docker-entrypoint-initdb.d:ro
     networks:
       - tdk-net
     healthcheck:

@@ -101,14 +101,31 @@ if [ ! -d "${SCRIPT_DIR}/database" ]; then
     exit 1
 fi
 
+# The flavor-specific master dump folder is mounted into MySQL's init directory.
+# Both flavors together ("RDKV,RDKB") use the UNIFIED dumps; this mapping applies only to the dump folder.
+DB_INIT_FLAVOR="$RDK_FLAVOUR_ARG"
+case "$DB_INIT_FLAVOR" in
+    RDKV,RDKB) DB_INIT_FLAVOR="UNIFIED" ;;
+esac
+# Flavor folders are lowercase
+DB_INIT_FLAVOR="${DB_INIT_FLAVOR,,}"
+export DB_INIT_FLAVOR
+FLAVOR_INIT_DIR="${SCRIPT_DIR}/database/init/${DB_INIT_FLAVOR}"
+if ! compgen -G "${FLAVOR_INIT_DIR}/*.sql" >/dev/null; then
+    log_message "ERROR: No master dump (*.sql) found for flavor '$RDK_FLAVOUR_ARG' in $FLAVOR_INIT_DIR. Deployment not started."
+    exit 1
+fi
+log_message "Master dump folder: $FLAVOR_INIT_DIR"
+
 # Configure directory permissions
 log_message "Configuring directory permissions..."
 chmod 755 "${SCRIPT_DIR}/database/"
 chmod 755 "${SCRIPT_DIR}/database/init/"
+chmod 755 "$FLAVOR_INIT_DIR"
 
 # Configure file permissions
 log_message "Configuring file permissions..."
-chmod 644 "${SCRIPT_DIR}/database/init/tdk-master-data-dump.sql"
+chmod 644 "$FLAVOR_INIT_DIR"/*.sql
 
 # Verify Docker daemon is running before proceeding
 log_message "Checking Docker daemon status..."
