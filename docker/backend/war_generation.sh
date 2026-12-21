@@ -149,13 +149,59 @@ if [ -d "$deploymentDir/datamigration" ]; then
     # Create the db directory if it doesn't exist
     mkdir -p "$backendDir/src/main/resources/db"
 
-    # Copy only the Liquibase changelogs; the recovery dumps are handled flavor-wise below
-    if [ ! -d "$deploymentDir/datamigration/changelogs" ]; then
+    # Copy each changelog XML and only the SQL files required for this flavor.
+    changelogDir="$deploymentDir/datamigration/changelogs"
+    if [ ! -d "$changelogDir" ]; then
         echo "ERROR: changelogs folder not found in $deploymentDir/datamigration"
         exit 1
     fi
-    cp -r "$deploymentDir/datamigration/changelogs" "$backendDir/src/main/resources/db/"
-    echo "Datamigration changelogs copied to backend src/main/resources/db successfully."
+    changelogDest="$backendDir/src/main/resources/db/changelogs"
+    mkdir -p "$changelogDest"
+    cp "$changelogDir/changelog-master.xml" "$changelogDest/"
+    CHANGELOG_FLAVOR="${RDK_FLAVOUR:-RDKV,RDKB}"
+    CHANGELOG_FLAVOR="${CHANGELOG_FLAVOR^^}"
+    for releaseDir in "$changelogDir"/release-*; do
+        [ -d "$releaseDir" ] || continue
+        releaseDest="$changelogDest/${releaseDir##*/}"
+        mkdir -p "$releaseDest"
+        for xmlFile in "$releaseDir"/*.xml; do
+            [ -f "$xmlFile" ] || continue
+            cp "$xmlFile" "$releaseDest/"
+        done
+
+        case "$CHANGELOG_FLAVOR" in
+            RDKV)
+                sqlFile="$releaseDir/data-changes-rdkv.sql"
+                if [ ! -f "$sqlFile" ]; then
+                    echo "ERROR: Flavor SQL file not found: $sqlFile"
+                    exit 1
+                fi
+                cp "$sqlFile" "$releaseDest/"
+                ;;
+            RDKB)
+                sqlFile="$releaseDir/data-changes-rdkb.sql"
+                if [ ! -f "$sqlFile" ]; then
+                    echo "ERROR: Flavor SQL file not found: $sqlFile"
+                    exit 1
+                fi
+                cp "$sqlFile" "$releaseDest/"
+                ;;
+            RDKV,RDKB)
+                for sqlFile in "$releaseDir/data-changes-rdkv.sql" "$releaseDir/data-changes-rdkb.sql"; do
+                    if [ ! -f "$sqlFile" ]; then
+                        echo "ERROR: Flavor SQL file not found: $sqlFile"
+                        exit 1
+                    fi
+                    cp "$sqlFile" "$releaseDest/"
+                done
+                ;;
+            *)
+                echo "ERROR: Unsupported RDK flavor for changelog copy: $CHANGELOG_FLAVOR"
+                exit 1
+                ;;
+        esac
+    done
+    echo "Flavor-specific datamigration changelogs copied to backend src/main/resources/db successfully."
 
     # Copy only the selected flavor's recovery folder (db/recovery/<FLAVOR>/), which the backend resolves at runtime from RDK_FLAVOUR
     # (RDK_FLAVOUR is set in the backend container; both flavors together, "RDKV,RDKB", use the UNIFIED folder)

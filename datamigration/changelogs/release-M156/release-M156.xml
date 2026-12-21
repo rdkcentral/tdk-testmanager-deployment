@@ -1,12 +1,13 @@
-
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
                    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
 
- 
+    <changeSet id="release-M156-data-rdkv" author="admin" context="rdkv">
+        <sqlFile path="data-changes-rdkv.sql" relativeToChangelogFile="true"/>
+    </changeSet>
 
-    <changeSet id="release-M154-data" author="admin">
-        <sqlFile path="data-changes.sql" relativeToChangelogFile="true"/>
+    <changeSet id="release-M156-data-rdkb" author="admin" context="rdkb">
+        <sqlFile path="data-changes-rdkb.sql" relativeToChangelogFile="true"/>
     </changeSet>
 </databaseChangeLog>
