@@ -41,6 +41,29 @@ fi
 
 echo "Final RELEASE_TAG: '$RELEASE_TAG'"
 
+# UPGRADE_DIR is mandatory - must be provided as second parameter
+if [ -z "$2" ]; then
+    echo "ERROR: UPGRADE_DIR not provided!"
+    exit 1
+fi
+UPGRADE_DIR="$2"
+echo "Using provided UPGRADE_DIR: $UPGRADE_DIR"
+
+# RDK flavor: third argument (passed by the backend) first, then RDK_FLAVOUR from the container environment
+RDK_FLAVOUR="${3:-$RDK_FLAVOUR}"
+RDK_FLAVOUR="${RDK_FLAVOUR^^}"
+case "$RDK_FLAVOUR" in
+    RDKV|RDKB|RDKV,RDKB)
+        echo "RDK_FLAVOUR: '$RDK_FLAVOUR'"
+        ;;
+    *)
+        echo "ERROR: RDK flavor is mandatory and must be one of RDKV, RDKB or RDKV,RDKB (got: '$RDK_FLAVOUR')"
+        exit 1
+        ;;
+esac
+RDKV_TEST_BRANCH="${RDKV_TEST_BRANCH:-develop}"
+RDKB_TEST_BRANCH="${RDKB_TEST_BRANCH:-develop}"
+
 # Create working directory with release tag at /mnt/WarGeneration/
 WORK_DIR="/mnt/WarGeneration/${RELEASE_TAG}"
 echo "Creating working directory: $WORK_DIR"
@@ -59,88 +82,120 @@ export BACKEND_URL
 
 
 backendRepo="https://github.com/rdkcentral/tdk-testmanager-backend.git"
-coreRepo="https://github.com/rdkcentral/tdk-core.git"
-broadbandRepo="https://github.com/rdkcentral/tdk-broadband.git"
+rdkvRepo="https://github.com/rdkcentral/tdk-video-tests.git"
+rdkbRepo="https://github.com/rdkcentral/tdk-broadband-tests.git"
 deploymentRepo="https://github.com/rdkcentral/tdk-testmanager-deployment.git"
 
 backendDir="tdk-testmanager-backend"
-coreDir="tdk-core"
-broadbandDir="tdk-broadband"
+rdkvDir="tdk-video-tests"
+rdkbDir="tdk-broadband-tests"
 deploymentDir="tdk-testmanager-deployment"
 
-# Clone backend repo
-echo "Cloning backend repository..."
-if [ -d "$backendDir" ]; then rm -rf "$backendDir"; fi
-git clone -b "$RELEASE_TAG" "$backendRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in backend repo, trying develop..."
-    git clone -b "main" "$backendRepo"
+# Location of the TDK fileStore inside the RDK-V / RDK-B test repositories
+REPO_FILESTORE_PATH="framework/fileStore"
+FILESTORE_DEST="$backendDir/src/main/webapp/fileStore"
+
+# Test repositories required by the selected flavor; for RDKV,RDKB, RDK-V is first so its common framework files take precedence
+case "$RDK_FLAVOUR" in
+    RDKV)    FLAVOR_REPO_DIRS=("$rdkvDir") ;;
+    RDKB)    FLAVOR_REPO_DIRS=("$rdkbDir") ;;
+    RDKV,RDKB) FLAVOR_REPO_DIRS=("$rdkvDir" "$rdkbDir") ;;
+esac
+
+# Clones a repository at the given branch, falling back to main; aborts the generation if both fail
+clone_repo() {
+    local repoUrl="$1"
+    local repoDir="$2"
+    local branch="$3"
+    if [ -d "$repoDir" ]; then rm -rf "$repoDir"; fi
+    echo "Cloning $repoDir repository at branch $branch..."
+    git clone --single-branch -b "$branch" "$repoUrl" "$repoDir" || {
+        echo "Warning: Branch $branch not found in $repoDir repo, trying main..."
+        rm -rf "$repoDir"
+        git clone --single-branch -b "main" "$repoUrl" "$repoDir"
+    } || {
+        echo "ERROR: Unable to clone $repoUrl"
+        exit 1
+    }
 }
 
-# Clone core repo
-echo "Cloning core repository..."
-if [ -d "$coreDir" ]; then rm -rf "$coreDir"; fi
-git clone -b "$RELEASE_TAG" "$coreRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in core repo, trying rdk-next..."
-    git clone -b "main" "$coreRepo"
-}
+clone_repo "$backendRepo" "$backendDir" "$RELEASE_TAG"
 
-# Clone broadband repo
-echo "Cloning broadband repository..."
-if [ -d "$broadbandDir" ]; then rm -rf "$broadbandDir"; fi
-git clone -b "$RELEASE_TAG" "$broadbandRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in broadband repo, trying main..."
-    git clone -b "main" "$broadbandRepo"
-}
+# Clone only the test repositories required by the selected flavor
+for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
+    if [ "$repoDir" == "$rdkvDir" ]; then
+        clone_repo "$rdkvRepo" "$rdkvDir" "$RDKV_TEST_BRANCH"
+    else
+        clone_repo "$rdkbRepo" "$rdkbDir" "$RDKB_TEST_BRANCH"
+    fi
+done
 
-# Clone deployment repo for datamigration folder
-echo "Cloning deployment repository..."
-if [ -d "$deploymentDir" ]; then rm -rf "$deploymentDir"; fi
-git clone -b "$RELEASE_TAG" "$deploymentRepo" || {
-    echo "Warning: Branch $RELEASE_TAG not found in deployment repo, trying main..."
-    git clone -b "main" "$deploymentRepo"
-}
+# Deployment repo provides the datamigration folder and the app upgrade scripts
+clone_repo "$deploymentRepo" "$deploymentDir" "$RELEASE_TAG"
 
+# Move RDK-V package scripts to the fileStore root for RDKV and RDKV,RDKB builds.
+if [ "$RDK_FLAVOUR" = "RDKV" ] || [ "$RDK_FLAVOUR" = "RDKV,RDKB" ]; then
+    rdkvFileStore="$rdkvDir/$REPO_FILESTORE_PATH"
+    packageScriptsDir="$rdkvFileStore/packageScripts"
+    if [ -d "$packageScriptsDir" ]; then
+        echo "Moving RDK-V package scripts to $rdkvFileStore..."
+        find "$packageScriptsDir" -mindepth 1 -maxdepth 1 -exec mv -t "$rdkvFileStore" -- {} + || {
+            echo "ERROR: Unable to move package scripts from $packageScriptsDir"
+            exit 1
+        }
+        rmdir "$packageScriptsDir"
+    else
+        echo "No packageScripts folder found at $packageScriptsDir; skipping move."
+    fi
+fi
 
-#Modify tm.config file before copying
+# Copy the fileStore of each flavor repository into the backend
+mkdir -p "$FILESTORE_DEST"
+firstRepo=true
+for repoDir in "${FLAVOR_REPO_DIRS[@]}"; do
+    repoFileStore="$repoDir/$REPO_FILESTORE_PATH"
+    if [ ! -d "$repoFileStore" ]; then
+        echo "ERROR: fileStore not found at $repoFileStore"
+        exit 1
+    fi
+    echo "Copying fileStore from $repoDir..."
+    if $firstRepo; then
+        cp -r "$repoFileStore/." "$FILESTORE_DEST/"
+        firstRepo=false
+    else
+        # Do not overwrite common framework files already provided by the first repository
+        cp -rn "$repoFileStore/." "$FILESTORE_DEST/"
+    fi
+    echo "FileStore from $repoDir copied successfully."
+done
+
+# The new WAR must carry the upgrade scripts, otherwise the next upgrade from the UI cannot run
+UPGRADE_SCRIPTS_SRC="$deploymentDir/docker/backend"
+for scriptFile in "appDeploymentScripts/app_upgrade_config_backup.sh" "appDeploymentScripts/app_upgrade_deploy_new_war.sh" "war_generation.sh"; do
+    if [ ! -f "$UPGRADE_SCRIPTS_SRC/$scriptFile" ]; then
+        echo "ERROR: Upgrade script not found: $UPGRADE_SCRIPTS_SRC/$scriptFile"
+        exit 1
+    fi
+done
+echo "Copying app upgrade scripts to backend fileStore..."
+mkdir -p "$FILESTORE_DEST/appDeploymentScripts"
+cp "$UPGRADE_SCRIPTS_SRC/appDeploymentScripts/app_upgrade_config_backup.sh" "$FILESTORE_DEST/appDeploymentScripts/"
+cp "$UPGRADE_SCRIPTS_SRC/appDeploymentScripts/app_upgrade_deploy_new_war.sh" "$FILESTORE_DEST/appDeploymentScripts/"
+cp "$UPGRADE_SCRIPTS_SRC/war_generation.sh" "$FILESTORE_DEST/"
+chmod +x "$FILESTORE_DEST/appDeploymentScripts/app_upgrade_config_backup.sh" \
+         "$FILESTORE_DEST/appDeploymentScripts/app_upgrade_deploy_new_war.sh" \
+         "$FILESTORE_DEST/war_generation.sh"
+echo "App upgrade scripts copied to $FILESTORE_DEST successfully."
+
+# Modify tm.config with backend URL
 echo "Modifying tm.config with backend URL"
-TM_CONFIG_FILE="$coreDir/framework/fileStore/tm.config"
+TM_CONFIG_FILE="$FILESTORE_DEST/tm.config"
 if [ -f "$TM_CONFIG_FILE" ]; then
     echo "BACKEND_URL is set to: $BACKEND_URL"
     sed -i 's|${BACKEND_URL}|'"${BACKEND_URL}"'|g' "$TM_CONFIG_FILE"
     echo "tm.config modified successfully."
 else
     echo "Warning: tm.config not found at $TM_CONFIG_FILE"
-fi
-
-
-# Copy fileStore from core to backend
-if [ -d "$coreDir/framework/fileStore" ]; then
-    cp -r "$coreDir/framework/fileStore" "$backendDir/src/main/webapp/"
-    echo "FileStore folder copied successfully."
-else
-    echo "Warning: FileStore folder not found in core repo."
-fi
-
-# Create testscriptsRDKB folder in fileStore
-echo "Creating testscriptsRDKB directory..."
-mkdir -p "$backendDir/src/main/webapp/fileStore/testscriptsRDKB"
-
-# Copy component folder from tdk-broadband to testscriptsRDKB
-echo "Copying component folder from broadband repo..."
-if [ -d "$broadbandDir/testscripts/RDKB/component" ]; then
-    cp -r "$broadbandDir/testscripts/RDKB/component" "$backendDir/src/main/webapp/fileStore/testscriptsRDKB/"
-    echo "Component folder copied successfully."
-else
-    echo "Warning: Component folder not found in broadband repo."
-fi
-
-# Copy integration folder from core to testscriptsRDKB
-echo "Copying integration folder from core repo..."
-if [ -d "$coreDir/framework/fileStore/testscriptsRDKBAdvanced/integration" ]; then
-    cp -r "$coreDir/framework/fileStore/testscriptsRDKBAdvanced/integration" "$backendDir/src/main/webapp/fileStore/testscriptsRDKB/"
-    echo "Integration folder copied successfully."
-else
-    echo "Warning: Integration folder not found in core repo."
 fi
 
 # Copy datamigration folder contents to backend resources/db folder
@@ -158,8 +213,6 @@ if [ -d "$deploymentDir/datamigration" ]; then
     changelogDest="$backendDir/src/main/resources/db/changelogs"
     mkdir -p "$changelogDest"
     cp "$changelogDir/changelog-master.xml" "$changelogDest/"
-    CHANGELOG_FLAVOR="${RDK_FLAVOUR:-RDKV,RDKB}"
-    CHANGELOG_FLAVOR="${CHANGELOG_FLAVOR^^}"
     for releaseDir in "$changelogDir"/release-*; do
         [ -d "$releaseDir" ] || continue
         releaseDest="$changelogDest/${releaseDir##*/}"
@@ -169,7 +222,7 @@ if [ -d "$deploymentDir/datamigration" ]; then
             cp "$xmlFile" "$releaseDest/"
         done
 
-        case "$CHANGELOG_FLAVOR" in
+        case "$RDK_FLAVOUR" in
             RDKV)
                 sqlFile="$releaseDir/data-changes-rdkv.sql"
                 if [ ! -f "$sqlFile" ]; then
@@ -195,18 +248,13 @@ if [ -d "$deploymentDir/datamigration" ]; then
                     cp "$sqlFile" "$releaseDest/"
                 done
                 ;;
-            *)
-                echo "ERROR: Unsupported RDK flavor for changelog copy: $CHANGELOG_FLAVOR"
-                exit 1
-                ;;
         esac
     done
     echo "Flavor-specific datamigration changelogs copied to backend src/main/resources/db successfully."
 
     # Copy only the selected flavor's recovery folder (db/recovery/<FLAVOR>/), which the backend resolves at runtime from RDK_FLAVOUR
-    # (RDK_FLAVOUR is set in the backend container; both flavors together, "RDKV,RDKB", use the UNIFIED folder)
-    RECOVERY_FLAVOR="${RDK_FLAVOUR:-UNIFIED}"
-    RECOVERY_FLAVOR="${RECOVERY_FLAVOR^^}"
+    # (both flavors together, "RDKV,RDKB", use the UNIFIED folder)
+    RECOVERY_FLAVOR="$RDK_FLAVOUR"
     case "$RECOVERY_FLAVOR" in
         RDKV,RDKB) RECOVERY_FLAVOR="UNIFIED" ;;
     esac
@@ -226,15 +274,10 @@ fi
 # Build WAR file using Maven
 echo "Building WAR file with Maven..."
 cd "$backendDir"
-mvn clean install -DskipTests=true
-
-# UPGRADE_DIR is mandatory - must be provided as second parameter
-if [ -z "$2" ]; then
-    echo "ERROR: UPGRADE_DIR not provided!"
+mvn clean install -DskipTests=true || {
+    echo "ERROR: Maven build failed"
     exit 1
-fi
-UPGRADE_DIR="$2"
-echo "Using provided UPGRADE_DIR: $UPGRADE_DIR"
+}
 
 mkdir -p "$UPGRADE_DIR"
 # Check if any WAR file exists and rename it to tdkservice.war
@@ -250,7 +293,8 @@ if [ -n "$WAR_FILE" ]; then
         cp target/tdkservice.war "$UPGRADE_DIR"
                
 else
-        echo "No WAR file found in target directory."
+        echo "ERROR: No WAR file found in target directory."
+        exit 1
 fi
 
 echo "War Generation completed."
