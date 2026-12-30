@@ -242,20 +242,18 @@ if [ -d "$deploymentDir/datamigration" ]; then
     done
     echo "Flavor-specific datamigration changelogs copied to backend src/main/resources/db successfully."
 
-     # Copy only the selected flavor's recovery folder (db/recovery/<FLAVOR>/), which the backend resolves at runtime from RDK_FLAVOUR
-    # (both flavors together, "RDKV,RDKB", use the UNIFIED folder)
-    RECOVERY_FLAVOR="$RDK_FLAVOUR"
-    case "$RECOVERY_FLAVOR" in
-        RDKV,RDKB) RECOVERY_FLAVOR="UNIFIED" ;;
-    esac
-    recoveryDir="$deploymentDir/datamigration/recovery/${RECOVERY_FLAVOR,,}"
-    if ! ls "$recoveryDir"/*.sql >/dev/null 2>&1; then
-        echo "ERROR: No recovery dump (*.sql) found for flavor $RECOVERY_FLAVOR in $recoveryDir"
-        exit 1
+    if [ "$RDK_FLAVOUR" != "RDKV,RDKB" ]; then
+        # Copy only the selected flavor's recovery folder (db/recovery/<FLAVOR>/), which the backend resolves at runtime from RDK_FLAVOUR
+        RECOVERY_FLAVOR="$RDK_FLAVOUR"
+        recoveryDir="$deploymentDir/datamigration/recovery/${RECOVERY_FLAVOR,,}"
+        if ! ls "$recoveryDir"/*.sql >/dev/null 2>&1; then
+            echo "ERROR: No recovery dump (*.sql) found for flavor $RECOVERY_FLAVOR in $recoveryDir"
+            exit 1
+        fi
+        mkdir -p "$backendDir/src/main/resources/db/recovery"
+        cp -r "$recoveryDir" "$backendDir/src/main/resources/db/recovery/"
+        echo "Datamigration files ($RECOVERY_FLAVOR recovery dump) copied to backend src/main/resources/db successfully."
     fi
-    mkdir -p "$backendDir/src/main/resources/db/recovery"
-    cp -r "$recoveryDir" "$backendDir/src/main/resources/db/recovery/"
-    echo "Datamigration files ($RECOVERY_FLAVOR recovery dump) copied to backend src/main/resources/db successfully."
 else
     echo "Warning: Datamigration folder not found in deployment repo."
 fi
